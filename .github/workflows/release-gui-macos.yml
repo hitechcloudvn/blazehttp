@@ -7,49 +7,58 @@ on:
   push:
     tags:
       - 'v*'
+  # Rebuild the macOS GUI for an existing tag (the v1.0.0 run was cancelled).
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing release tag, e.g. v1.0.0"
+        required: true
+        type: string
 
 jobs:
   macos-gui-releaser:
     runs-on: macos-14
+    timeout-minutes: 45
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
     steps:
+      - name: Check tag
+        shell: bash
+        run: '[[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]] || { echo "bad tag: $TAG"; exit 1; }'
+
       - name: Checkout
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          ref: ${{ inputs.tag || github.ref }}
 
       - name: Set up Go
-        uses: actions/setup-go@v3
+        uses: actions/setup-go@v5
         with:
           go-version: '1.22'
 
       - name: Set up fyne
-        run: go install fyne.io/fyne/v2/cmd/fyne@latest
+        run: go install fyne.io/fyne/v2/cmd/fyne@v2.5.3
 
       - name: build macos
         run: |
-          GOARCH=amd64 fyne package --appID com.hitechcloud.blazehttp --name blazehttp_amd64 --src ./gui/ --os darwin -icon ../Icon.png  
-          GOARCH=arm64 fyne package --appID com.hitechcloud.blazehttp --name blazehttp_arm64 --src ./gui/ --os darwin -icon ../Icon.png  
+          GOARCH=amd64 fyne package --appID com.hitechcloud.blazehttp --name blazehttp_amd64 --src ./gui/ --os darwin -icon ../Icon.png
+          GOARCH=arm64 fyne package --appID com.hitechcloud.blazehttp --name blazehttp_arm64 --src ./gui/ --os darwin -icon ../Icon.png
 
-
-      - name: Normalise version tag
-        id: normalise_version
+      - name: Package
+        id: pkg
         shell: bash
         run: |
-          version=$(echo ${{ github.ref_name }} | sed -e 's/v//g')
+          version="${TAG#v}"
+          tar -czf "blazehttp_${version}_darwin_amd64_gui.tar.gz" blazehttp_amd64.app
+          tar -czf "blazehttp_${version}_darwin_arm64_gui.tar.gz" blazehttp_arm64.app
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
-      - name: Normalise artifact name
-        id: normalise_artifact_name
-        shell: bash
-        run: |
-          tar -cvzf blazehttp_${{ steps.normalise_version.outputs.version }}_darwin_amd64_gui.tar.gz blazehttp_amd64.app
-          tar -cvzf blazehttp_${{ steps.normalise_version.outputs.version }}_darwin_arm64_gui.tar.gz blazehttp_arm64.app
-
       - name: release gui
-        uses: softprops/action-gh-release@v1
+        uses: softprops/action-gh-release@v2
         with:
-          if: startsWith(github.ref, 'refs/tags/')
+          tag_name: ${{ env.TAG }}
           files: |
-            ./blazehttp_${{ steps.normalise_version.outputs.version }}_darwin_amd64_gui.tar.gz 
-            ./blazehttp_${{ steps.normalise_version.outputs.version }}_darwin_arm64_gui.tar.gz 
+            ./blazehttp_${{ steps.pkg.outputs.version }}_darwin_amd64_gui.tar.gz
+            ./blazehttp_${{ steps.pkg.outputs.version }}_darwin_arm64_gui.tar.gz
           token: ${{ secrets.GITHUB_TOKEN }}
