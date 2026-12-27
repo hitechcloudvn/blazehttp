@@ -3,11 +3,11 @@ name: release blazehttp macos gui
 permissions:
   contents: write
 
+# Manual only: this organisation has no macOS runners, so a tag-push run is
+# cancelled before it starts and marks the release commit red. Run it by hand
+# for a tag once a macOS runner is available. The darwin CLI zips are built
+# on Linux by release.yml.
 on:
-  push:
-    tags:
-      - 'v*'
-  # Rebuild the macOS GUI for an existing tag (the v1.0.0 run was cancelled).
   workflow_dispatch:
     inputs:
       tag:
